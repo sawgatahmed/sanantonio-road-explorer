@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>San Antonio Road Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a planning-office map tool for engineers and planners
+   IDEA the NCHRP 855 matrix itself is the filter; the city map answers it
+   PICTURE the full street network of San Antonio, selected roads in colour, the rest a faint grey web
+   COLOUR white / near-black ink; context and roadway-type palettes from the report figures
+   TYPE EB Garamond throughout, matching the report
+   LAYOUT laptop: map left, matrix and filters right; phone: title, map, filters */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121314);--panel:light-dark(#f6f6f4,#1b1c1e);--ink:light-dark(#191919,#ececec);--ink2:light-dark(#5e5e5e,#a9a9a9);--rule:light-dark(#dedede,#333537);--on:light-dark(#191919,#ececec);--onink:light-dark(#ffffff,#121314);--focus:#257de0}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 "EB Garamond",Garamond,Georgia,serif;overflow-x:clip}
+.wrap{padding-block:20px 40px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px));max-width:1500px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px 28px;margin-bottom:14px}
+h1{font-size:clamp(30px,3.4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:600}
+.sub{color:var(--ink2);margin:6px 0 0;max-width:62ch}
+.method{margin:8px 0 0;max-width:78ch;font-size:16px;color:var(--ink2)}
+.method summary{cursor:pointer;color:var(--ink);font-weight:600;width:max-content;max-width:100%}
+.method ol{margin:6px 0 0;padding-left:1.3em}
+.method li{margin:0 0 5px}
+.method b{color:var(--ink)}
+.tally{display:flex;gap:22px;flex-wrap:wrap}
+.tally div{white-space:nowrap}
+.tally b{display:block;font-size:30px;line-height:1;font-weight:600;font-variant-numeric:tabular-nums}
+.tally span{color:var(--ink2);font-size:15px}
+.main{display:grid;grid-template-columns:400px minmax(0,1fr);gap:22px;align-items:start}
+.mapcol{position:sticky;top:12px}
+.mapbox{position:relative;height:min(calc(100svh - 150px),900px);min-height:520px;border:1px solid var(--rule);border-radius:6px;overflow:hidden;background:var(--bg);touch-action:none;cursor:grab}
+.mapbox.drag{cursor:grabbing}
+.mapbox canvas{position:absolute;inset:0;width:100%;height:100%}
+.zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:4px}
+.zoom button{width:38px;height:38px;font-size:20px;padding:0}
+.legend{position:absolute;left:10px;bottom:10px;background:color-mix(in srgb,var(--bg) 92%,transparent);border:1px solid var(--rule);border-radius:5px;padding:8px 10px;font-size:15px;max-width:calc(100% - 20px)}
+.legend .row{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.legend i{width:22px;height:4px;border-radius:2px;flex:none}
+.legend em{color:var(--ink2);font-style:normal;margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);border-radius:5px;padding:6px 9px;font-size:15px;line-height:1.3;box-shadow:0 2px 8px rgba(0,0,0,.12);max-width:280px}
+.hint{position:absolute;left:10px;top:10px;color:var(--ink2);font-size:14px;background:color-mix(in srgb,var(--bg) 85%,transparent);padding:2px 6px;border-radius:4px}
+.panel{order:-1;display:flex;flex-direction:column;gap:16px}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:12px 14px}
+.card h2{font-size:19px;margin:0 0 8px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card h2 small{font-size:14px;color:var(--ink2);font-weight:400}
+button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:5px;cursor:pointer}
+button:hover{border-color:var(--ink2)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:5px 11px;font-size:16px;line-height:1.2;display:inline-flex;align-items:center;gap:7px;min-height:36px}
+.chip[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+.chip i{width:10px;height:10px;border-radius:50%;flex:none}
+.chip small{opacity:.7;font-variant-numeric:tabular-nums}
+.mx{display:grid;grid-template-columns:auto repeat(5,minmax(0,1fr));gap:3px;font-size:14px}
+.mx .h{padding:4px 2px;text-align:center;line-height:1.1;font-size:14px;min-height:40px;display:flex;align-items:center;justify-content:center}
+.mx .rh{justify-content:flex-start;text-align:left;padding-left:6px}
+.mx .cell{min-height:46px;padding:3px 2px;font-size:14px;line-height:1.1;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.mx .cell b{font-size:16px;font-weight:600}
+.mx .cell[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+.mx .cell:disabled{cursor:default;color:var(--ink2);background:transparent;border-style:dashed;opacity:.8}
+.mx .corner{font-size:13px;color:var(--ink2);display:flex;align-items:flex-end;padding:4px}
+.out{margin-top:8px}
+.note{font-size:14px;color:var(--ink2);margin:8px 0 0}
+input[type=search]{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--rule);border-radius:5px;background:var(--bg);color:var(--ink)}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts button{padding:7px 14px;min-height:40px}
+.list{margin:0;padding:0;list-style:none}
+.list li button{width:100%;display:flex;justify-content:space-between;gap:10px;border:0;border-bottom:1px solid var(--rule);border-radius:0;background:transparent;padding:6px 2px;text-align:left;font-size:16px}
+.list li button span:last-child{white-space:nowrap;color:var(--ink2);font-variant-numeric:tabular-nums}
+.detail dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 12px;margin:0;font-size:16px}
+.detail dt{color:var(--ink2)}
+.detail dd{margin:0;overflow-wrap:anywhere}
+.detail p{font-size:15px;margin:8px 0 0;overflow-wrap:anywhere}
+.sublab{font-size:15px;color:var(--ink2);margin:10px 0 4px}
+.years{display:flex;align-items:center;gap:8px}
+.years select{font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--rule);border-radius:5px;background:var(--bg);color:var(--ink)}
+.legend h3{font-size:14px;font-weight:600;margin:6px 0 2px}
+.legend .dot{width:9px;height:9px;border-radius:50%;flex:none;margin:0 6px 0 7px}
+.load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink2)}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}.mapcol{position:static}.panel{order:0}.mapbox{height:62svh;min-height:380px}}
+@media(max-width:600px){.tally b{font-size:24px}.mx .h{font-size:12px}.mx .cell{font-size:12px}.mx .cell b{font-size:14px}}
+</style>
+
+<div class="wrap">
+<header>
+  <div>
+    <h1>San Antonio Road Explorer</h1>
+    <p class="sub">NCHRP 855 Expanded Functional Classification of every public street in the city, 2025. Pick cells of the matrix and filters to highlight those roads; hover or tap a road for its classification.</p>
+    <details class="method">
+      <summary>How the roads were classified</summary>
+      <ol>
+        <li><b>Roadway type.</b> Each segment keeps its TxDOT 2025 functional class, mapped to the NCHRP types: interstate/freeway, principal arterial, minor arterial, collector and local. City streets with no TxDOT class are local unless at least two of three signs point higher: a street on the city's Major Thoroughfare Plan, high network betweenness, or carrying many trips between activity centres. Those become collectors and are flagged. Traffic counts, betweenness and plan status are used as evidence, never alone to reclassify.</li>
+        <li><b>Context.</b> Roads are cut into pieces of at most 0.25 mi, and the land within 300 ft of each piece is measured net of the right-of-way. Buildings are Microsoft footprints (stories from their estimated height), and building use comes from the Bexar Appraisal District parcel each building sits on. The three NCHRP factors are building density (coverage and floor-area ratio), land-use mix, and building setbacks. Urban needs two of the three, including density or setback. Urban core needs all three. Rural needs the lowest density with large setbacks. Developed land otherwise counts as suburban. Runs shorter than 0.25 mi take the context of their neighbours.</li>
+        <li><b>Expanded FCS.</b> Context crossed with roadway type gives the NCHRP 855 matrix cell. Confidence is the weaker of the roadway-type and context confidence, where context confidence is how stable the result stays across 20 sensitivity runs. The review flag marks segments that need a human check.</li>
+      </ol>
+    </details>
+  </div>
+  <div class="tally" aria-live="polite">
+    <div><b id="tMi">–</b><span>miles shown</span></div>
+    <div><b id="tSeg">–</b><span>segments</span></div>
+    <div><b id="tPct">–</b><span>of network miles</span></div>
+    <div><b id="tCr">–</b><span>crashes matching</span></div>
+    <div><b id="tKA">–</b><span>killed or incapacitating</span></div>
+  </div>
+</header>
+
+<div class="main">
+  <div class="mapcol">
+    <div class="mapbox" id="map">
+      <canvas id="cv"></canvas>
+      <div class="load" id="load">Loading road network…</div>
+      <div class="hint">Scroll or pinch to zoom, drag to pan</div>
+      <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit city" style="font-size:15px">⤢</button></div>
+      <div class="legend" id="legend"></div>
+      <div class="tip" id="tip" hidden></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <section class="card">
+      <h2>Colour roads by</h2>
+      <div class="seg" id="colorBy"></div>
+    </section>
+
+    <section class="card">
+      <h2>Expanded FCS matrix <small>miles, given other filters</small></h2>
+      <div class="mx" id="matrix"></div>
+      <div class="seg out" id="outside"></div>
+      <p class="note">Click a cell to toggle it, or a row or column heading to toggle the whole row or column. Rural Town (under 1 mile) and Urban Core (downtown, about 5 miles) are rare in San Antonio; empty cells were not observed.</p>
+    </section>
+
+    <section class="card">
+      <h2>Crashes 2017–2025 <small>TxDOT CRIS</small></h2>
+      <div class="seg" id="crShow"></div>
+      <div class="sublab">Severity</div>
+      <div class="seg" id="crSev"></div>
+      <div class="sublab">Collision type</div>
+      <div class="seg" id="crGrp"></div>
+      <div class="sublab">Years</div>
+      <div class="years"><select id="y0" aria-label="From year"></select><span>to</span><select id="y1" aria-label="To year"></select></div>
+      <p class="note">TxDOT CRIS crashes 2017–2025 within 250 ft of the city limit, linked to the nearest road segment with a matching street name (otherwise the nearest one). Counts and rates include all severities; map points show fatal (K) and incapacitating-injury (A) crashes only, with year, severity and collision type. 57,227 crashes without coordinates are not counted.</p>
+    </section>
+
+    <section class="card">
+      <h2>Confidence</h2>
+      <div class="seg" id="conf"></div>
+    </section>
+
+    <section class="card">
+      <h2>Review flag</h2>
+      <div class="seg" id="rev"></div>
+    </section>
+
+    <section class="card">
+      <h2>Existing TxDOT class</h2>
+      <div class="seg" id="tx"></div>
+    </section>
+
+    <section class="card">
+      <h2>Road name</h2>
+      <input type="search" id="q" placeholder="e.g. Hopkins, Wonder World, IH 35" autocomplete="off">
+      <div class="acts" style="margin-top:10px"><button id="reset">Reset all filters</button></div>
+    </section>
+
+    <section class="card detail" id="detail">
+      <h2>Selected segment</h2>
+      <p class="note" id="detailEmpty" style="margin:0">Click a road on the map to see its full classification and the reasons behind it.</p>
+      <div id="detailBody" hidden></div>
+    </section>
+
+    <section class="card">
+      <h2>Roads shown <small>click to zoom</small></h2>
+      <div class="seg" id="sortBy" style="margin-bottom:6px"></div>
+      <ul class="list" id="roads"></ul>
+    </section>
+  </div>
+</div>
+<p class="note">Source: TxDOT 2025 Roadway Inventory; City of San Antonio GIS (streets, Major Thoroughfare Plan, sidewalks); Bexar Appraisal District parcels; Microsoft building footprints; VIA bus stops; crashes from TxDOT CRIS 2017–2025 (crash rates are per mile, not per vehicle-mile, and short segments give noisy rates); classification by this study (06_Results/final_dataset). Study codes such as S3 are for convenience and are not official NCHRP codes.</p>
+</div>
+
+<script>
+{
+const FCS=["Principal Arterial","Minor Arterial","Collector","Local"];
+const CTXS=["Rural","Rural Town","Suburban","Urban","Urban Core"];
+const OUTS=[["Interstate/Freeway/Expressway","Interstate / freeway"],["Ramp/Connector","Ramps"]];
+const CONFS=["High","Medium","Low"];
+const TXS=["Interstate","Other Principal Arterial","Minor Arterial","Major Collector","Minor Collector","Local","Not in TxDOT inventory"];
+const PAL={
+  ctx:{Rural:"#008a17","Rural Town":"#f2a600",Suburban:"#257de0",Urban:"#ec4647","Urban Core":"#191919"},
+  fc:{"Interstate/Freeway/Expressway":["#3d3d3d","#e0e0e0"],"Ramp/Connector":["#3d3d3d","#e0e0e0"],"Principal Arterial":"#ec4647","Minor Arterial":"#f2a600",Collector:"#257de0",Local:"#9c9c9c"},
+  conf:{High:"#257de0",Medium:"#f2a600",Low:"#ec4647"}};
+const MODES=[["ctx","Context"],["fc","Roadway type"],["conf","Confidence"],["rate","Crash rate"]];
+const SEVL={K:"Killed (K)",A:"Incapacitating (A)",B:"Non-incapacitating (B)",C:"Possible injury (C)",O:"Not injured (O)",U:"Unknown"};
+const SEVC=["#b30000","#e34a33","#fc8d59","#f4b183","#8c8c8c","#bdbdbd"];
+const SEVR=[5,4.2,3.2,2.7,2.2,2.2];
+const RATE_BRK=[0,1,5,15,40];
+const RATE_LAB=["No crashes","Under 1","1 – 5","5 – 15","15 – 40","40 or more"];
+const RATE_L=["#d4d4d4","#9ecae1","#5aa0d6","#2171b5","#08519c","#08306b"];
+const RATE_D=["#3a3c3f","#1f4e79","#2f6fae","#5aa0d6","#9ecae1","#e0eefa"];
+let CR=null;const crst={show:true,onRoads:true,sev:new Set([0,1,2,3,4,5]),grp:null,y0:2017,y1:2025,sort:"mi"};
+let segCr=null,segKA=null,segSev=null;
+const nYears=()=>crst.y1-crst.y0+1;
+const rateBin=s=>{const i=S.indexOf(s);return rateBinI(i)};
+const rateBinI=i=>{const n=segCr[i];if(!n)return 0;const r=n/S[i].mi/nYears();let b=1;for(let k=1;k<RATE_BRK.length;k++)if(r>=RATE_BRK[k])b=k+1;return b};
+const crBase=c=>crst.sev.has(c[3])&&crst.grp.has(c[4])&&c[2]>=crst.y0&&c[2]<=crst.y1;
+const crPass=c=>crBase(c)&&(!crst.onRoads||(c[6]>=0&&pass(S[c[6]])));
+// all-severity counts come from CR.agg ([seg,year,sev,group,n]) when present; points (CR.rows) may be a subset
+const AGG=()=>CR.agg||CR.rows.map(c=>[c[6],c[2],c[3],c[4],1]);
+const aBase=a=>crst.sev.has(a[2])&&crst.grp.has(a[3])&&a[1]>=crst.y0&&a[1]<=crst.y1;
+const aPass=a=>aBase(a)&&(!crst.onRoads||(a[0]>=0&&pass(S[a[0]])));
+const WID={"Interstate/Freeway/Expressway":3.6,"Ramp/Connector":1.6,"Principal Arterial":3.2,"Minor Arterial":2.6,Collector:2,Local:1.25};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches};
+const col=(m,k)=>{if(m==="rate")return (dark()?RATE_D:RATE_L)[k];const c=PAL[m][k];return Array.isArray(c)?c[dark()?1:0]:(c||"#888")};
+const segKey=s=>st.mode==="rate"?rateBinI(s._i):s[st.mode];
+
+let YR=[2017,2025];
+let S=[],B=[],TOT=0,ext=null,view=null,hover=null,pick=null;
+const st={mode:"ctx",cells:new Set(),outs:new Set(OUTS.map(o=>o[0])),conf:new Set(CONFS),rev:"all",tx:new Set(TXS),q:""};
+const allCells=()=>{st.cells=new Set();FCS.forEach(f=>CTXS.forEach(c=>st.cells.add(f+"|"+c)))};
+allCells();
+
+const inMatrix=s=>FCS.includes(s.fc);
+const passOther=s=>st.conf.has(s.conf)&&(st.rev==="all"||(st.rev==="yes")===(s.rev===1))&&st.tx.has(s.tx)&&(!st.q||s.name.toLowerCase().includes(st.q));
+const passCell=s=>inMatrix(s)?st.cells.has(s.fc+"|"+s.ctx):st.outs.has(s.fc);
+const pass=s=>passCell(s)&&passOther(s);
+
+/* ---------- controls ---------- */
+function chips(el,items,isOn,onClick,dot){
+  el.innerHTML=items.map(([k,l,n])=>`<button class="chip" data-k="${esc(k)}" aria-pressed="${isOn(k)}">${dot?`<i style="background:${dot(k)}"></i>`:""}${esc(l)}${n!=null?` <small>${n}</small>`:""}</button>`).join("");
+  el.querySelectorAll("button").forEach(b=>b.onclick=()=>onClick(b.dataset.k));
+}
+const fmt=x=>x>=100?x.toFixed(0):x>=10?x.toFixed(1):x.toFixed(1);
+function renderControls(){
+  chips($("colorBy"),MODES.map(([k,l])=>[k,l]),k=>st.mode===k,k=>{st.mode=k;update()});
+  if(CR){
+    chips($("crShow"),[["show","Show crash points"],["on","Only on highlighted roads"]],k=>k==="show"?crst.show:crst.onRoads,
+      k=>{if(k==="show")crst.show=!crst.show;else crst.onRoads=!crst.onRoads;update()});
+    const sc=[0,0,0,0,0,0],gc=CR.groups.map(()=>0);
+    AGG().forEach(a=>{if(a[1]>=crst.y0&&a[1]<=crst.y1){if(crst.grp.has(a[3]))sc[a[2]]+=a[4];if(crst.sev.has(a[2]))gc[a[3]]+=a[4]}});
+    chips($("crSev"),CR.sev.map((s,i)=>[String(i),SEVL[s],sc[i].toLocaleString()]),k=>crst.sev.has(+k),
+      k=>{crst.sev.has(+k)?crst.sev.delete(+k):crst.sev.add(+k);update()},k=>SEVC[+k]);
+    chips($("crGrp"),CR.groups.map((g,i)=>[String(i),g,gc[i].toLocaleString()]),k=>crst.grp.has(+k),
+      k=>{crst.grp.has(+k)?crst.grp.delete(+k):crst.grp.add(+k);update()});
+    chips($("sortBy"),[["mi","By miles"],["cr","By crashes"]],k=>crst.sort===k,k=>{crst.sort=k;update()});
+  }
+  // matrix with miles after the non-matrix filters
+  const m={};S.forEach(s=>{if(passOther(s)){const k=inMatrix(s)?s.fc+"|"+s.ctx:s.fc;m[k]=(m[k]||0)+s.mi}});
+  let h=`<div class="corner">type ↓ context →</div>`;
+  CTXS.forEach(c=>h+=`<button class="h" data-col="${c}" title="Toggle column">${c.replace(" ","<br>")}</button>`);
+  FCS.forEach(f=>{
+    h+=`<button class="h rh" data-row="${f}" title="Toggle row">${f.replace(" ","<br>")}</button>`;
+    CTXS.forEach(c=>{const k=f+"|"+c,v=m[k]||0,obs=S.some(s=>s.fc===f&&s.ctx===c);
+      h+=obs?`<button class="cell" data-k="${k}" aria-pressed="${st.cells.has(k)}"><b>${fmt(v)}</b>mi</button>`
+             :`<button class="cell" disabled title="Not observed in San Antonio">–</button>`});
+  });
+  $("matrix").innerHTML=h;
+  $("matrix").querySelectorAll(".cell[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;st.cells.has(k)?st.cells.delete(k):st.cells.add(k);update()});
+  const tog=keys=>{const on=keys.every(k=>st.cells.has(k));keys.forEach(k=>on?st.cells.delete(k):st.cells.add(k));update()};
+  $("matrix").querySelectorAll("[data-col]").forEach(b=>b.onclick=()=>tog(FCS.map(f=>f+"|"+b.dataset.col)));
+  $("matrix").querySelectorAll("[data-row]").forEach(b=>b.onclick=()=>tog(CTXS.map(c=>b.dataset.row+"|"+c)));
+  chips($("outside"),OUTS.map(([k,l])=>[k,l+" (outside matrix)",fmt(m[k]||0)+" mi"]),k=>st.outs.has(k),k=>{st.outs.has(k)?st.outs.delete(k):st.outs.add(k);update()});
+  const flip=(set,k)=>{set.has(k)?set.delete(k):set.add(k);update()};
+  const cnt=f=>{const o={};S.forEach(s=>{const k=f(s);o[k]=(o[k]||0)+s.mi});return o};
+  const cm=cnt(s=>s.conf),tm=cnt(s=>s.tx),rm=cnt(s=>s.rev);
+  chips($("conf"),CONFS.map(c=>[c,c,fmt(cm[c]||0)+" mi"]),k=>st.conf.has(k),k=>flip(st.conf,k),k=>col("conf",k));
+  chips($("rev"),[["all","All roads"],["yes","Flagged for review",fmt(rm[1]||0)+" mi"],["no","Not flagged",fmt(rm[0]||0)+" mi"]],k=>st.rev===k,k=>{st.rev=k;update()});
+  chips($("tx"),TXS.map(t=>[t,t,fmt(tm[t]||0)+" mi"]),k=>st.tx.has(k),k=>flip(st.tx,k));
+}
+
+function countCrashes(){
+  if(!CR)return;segCr=new Float64Array(S.length);segKA=new Float64Array(S.length);segSev=S.map(()=>[0,0,0,0,0,0]);
+  AGG().forEach(a=>{if(a[0]<0||!aBase(a))return;segCr[a[0]]+=a[4];segSev[a[0]][a[2]]+=a[4];if(a[2]<2)segKA[a[0]]+=a[4]});
+}
+function renderSummary(){
+  let mi=0,n=0;const leg={},roads={};
+  S.forEach(s=>{if(!pass(s))return;mi+=s.mi;n++;const k=segKey(s);leg[k]=(leg[k]||0)+s.mi;
+    if(s.name){const r=roads[s.name]||(roads[s.name]={mi:0,cr:0});r.mi+=s.mi;r.cr+=segCr?segCr[s._i]:0}});
+  $("tMi").textContent=mi.toFixed(1);$("tSeg").textContent=n.toLocaleString();$("tPct").textContent=(TOT?100*mi/TOT:0).toFixed(0)+"%";
+  let nc=0,nka=0;if(CR)AGG().forEach(a=>{if(aPass(a)){nc+=a[4];if(a[2]<2)nka+=a[4]}});
+  $("tCr").textContent=CR?nc.toLocaleString():"–";$("tKA").textContent=CR?nka.toLocaleString():"–";
+  const keys=st.mode==="ctx"?CTXS:st.mode==="fc"?[OUTS[0][0],...FCS,OUTS[1][0]]:st.mode==="rate"?[0,1,2,3,4,5]:CONFS;
+  const lab=k=>st.mode==="rate"?RATE_LAB[k]:k==="Interstate/Freeway/Expressway"?"Interstate / freeway":k==="Ramp/Connector"?"Ramps":k;
+  let lg=(st.mode==="rate"?`<h3>Crashes per mile per year, ${crst.y0}–${crst.y1}</h3>`:"")+
+    (keys.filter(k=>leg[k]).map(k=>`<div class="row"><i style="background:${col(st.mode,k)}"></i>${esc(lab(k))}<em>${leg[k].toFixed(1)} mi</em></div>`).join("")||`<div class="row">No roads match these filters</div>`);
+  if(CR&&crst.show){const sc=[0,0,0,0,0,0];CR.rows.forEach(c=>{if(crPass(c))sc[c[3]]++});
+    lg+=`<h3>Crash points</h3>`+CR.sev.map((s,i)=>sc[i]?`<div class="row"><span class="dot" style="background:${SEVC[i]}"></span>${esc(SEVL[s])}<em>${sc[i].toLocaleString()}</em></div>`:"").join("")}
+  $("legend").innerHTML=lg;
+  const top=Object.entries(roads).sort((a,b)=>crst.sort==="cr"?b[1].cr-a[1].cr:b[1].mi-a[1].mi).slice(0,10);
+  $("roads").innerHTML=top.map(([r,v])=>`<li><button data-r="${esc(r)}"><span>${esc(r)}</span><span>${v.mi.toFixed(2)} mi${CR?` · ${v.cr.toLocaleString()} crashes`:""}</span></button></li>`).join("")||`<li class="note">No roads match.</li>`;
+  $("roads").querySelectorAll("button").forEach(b=>b.onclick=()=>zoomTo(S.filter(s=>s.name===b.dataset.r&&pass(s))));
+}
+
+function showDetail(s){
+  pick=s;
+  if(!s){$("detailBody").hidden=true;$("detailEmpty").hidden=false;draw();return}
+  const [fcWhy,ctxWhy]=s.why.split(" || ");
+  $("detailEmpty").hidden=true;$("detailBody").hidden=false;
+  $("detailBody").innerHTML=`<dl>
+    <dt>Road</dt><dd><b>${esc(s.name||"(unnamed)")}</b></dd>
+    <dt>Segment</dt><dd>${esc(s.id)} · ${s.mi.toFixed(2)} mi</dd>
+    <dt>Expanded FC</dt><dd><b>${esc(s.efc)}</b> <span style="color:var(--ink2)">(${esc(s.code)})</span></dd>
+    <dt>Roadway type</dt><dd>${esc(s.fc)}</dd>
+    <dt>Context</dt><dd>${esc(s.ctx)}</dd>
+    <dt>TxDOT class</dt><dd>${esc(s.tx)}</dd>
+    <dt>Confidence</dt><dd>${esc(s.conf)}</dd>
+    <dt>Review</dt><dd>${s.rev?"Flagged: "+esc(s.rr.split("|").join(", ")):"Not flagged"}</dd>
+    ${CR?`<dt>Crashes</dt><dd><b>${segCr[s._i]}</b> in ${crst.y0}–${crst.y1} (${(segCr[s._i]/s.mi/nYears()).toFixed(1)} per mi per yr)<br><span style="color:var(--ink2)">${CR.sev.map((v,i)=>segSev[s._i][i]?v+" "+segSev[s._i][i]:"").filter(Boolean).join(" · ")||"none with current filters"}</span></dd>`:""}</dl>
+    <p><b>Why this roadway type:</b> ${esc((fcWhy||"").replace(/^FC:\s*/,""))}</p>
+    <p><b>Why this context:</b> ${esc((ctxWhy||"").replace(/^Context\s*/,""))}</p>`;
+  draw();
+}
+
+function update(){countCrashes();renderControls();renderSummary();if(pick)showDetail(pick);else draw()}
+
+/* ---------- map ---------- */
+const cv=$("cv"),box=$("map"),ctx=cv.getContext("2d");
+let W=0,H=0,DPR=1;
+function fit(b){const pad=24,w=b[2]-b[0]||500,h=b[3]-b[1]||500;const k=Math.min((W-2*pad)/w,(H-2*pad)/h);
+  view={k,x:W/2-k*(b[0]+b[2])/2,y:H/2+k*(b[1]+b[3])/2}}
+const sx=p=>view.x+view.k*p[0],sy=p=>view.y-view.k*p[1];
+function resize(){DPR=window.devicePixelRatio||1;W=box.clientWidth;H=box.clientHeight;cv.width=W*DPR;cv.height=H*DPR;if(ext&&!view)fit(ext);draw()}
+function path(g){ctx.beginPath();ctx.moveTo(sx(g[0]),sy(g[0]));for(let i=1;i<g.length;i++)ctx.lineTo(sx(g[i]),sy(g[i]))}
+function draw(){
+  if(!view)return;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
+  const dk=dark();
+  ctx.fillStyle=dk?"rgba(255,255,255,.025)":"rgba(0,0,0,.022)";ctx.strokeStyle=dk?"#555":"#b5b5b5";ctx.lineWidth=1.2;ctx.setLineDash([6,4]);
+  ctx.beginPath();B.forEach(r=>{ctx.moveTo(sx(r[0]),sy(r[0]));for(let i=1;i<r.length;i++)ctx.lineTo(sx(r[i]),sy(r[i]));ctx.closePath()});ctx.fill("evenodd");ctx.stroke();ctx.setLineDash([]);
+  const z=Math.max(1,Math.min(2.4,Math.sqrt(view.k/(view.k0||view.k))));
+  ctx.lineCap="round";ctx.lineJoin="round";
+  ctx.strokeStyle=dk?"#3a3c3f":"#dcdcdc";ctx.lineWidth=0.9*z;
+  S.forEach(s=>{if(!pass(s)){path(s.g);ctx.stroke()}});
+  const on=S.filter(pass).sort((a,b)=>WID[a.fc]-WID[b.fc]);
+  if(st.mode==="rate")on.sort((a,b)=>rateBinI(a._i)-rateBinI(b._i));
+  on.forEach(s=>{ctx.strokeStyle=col(st.mode,segKey(s));ctx.lineWidth=WID[s.fc]*z;path(s.g);ctx.stroke()});
+  [hover,pick].forEach((s,i)=>{if(!s)return;ctx.strokeStyle=dk?"#fff":"#000";ctx.lineWidth=(WID[s.fc]+(i?4:3))*z;ctx.globalAlpha=i?0.9:0.55;path(s.g);ctx.stroke();ctx.globalAlpha=1;
+    ctx.strokeStyle=col(st.mode,segKey(s));ctx.lineWidth=WID[s.fc]*z;path(s.g);ctx.stroke()});
+  if(CR&&crst.show){
+    const dz=Math.max(0.3,Math.min(2.2,0.32*Math.sqrt(view.k/view.k0)));
+    ctx.lineWidth=1;ctx.strokeStyle=dk?"#121314":"#ffffff";
+    for(let sv=5;sv>=0;sv--){ctx.fillStyle=SEVC[sv];const r=SEVR[sv]*dz;
+      ctx.beginPath();CR.rows.forEach(c=>{if(c[3]!==sv||!crPass(c))return;const x=view.x+view.k*c[0],y=view.y-view.k*c[1];
+        if(x<-6||y<-6||x>W+6||y>H+6)return;ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,7)});
+      ctx.fill();if(sv<4&&dz>0.7)ctx.stroke()}
+    if(hoverCr){const c=hoverCr,x=view.x+view.k*c[0],y=view.y-view.k*c[1];ctx.beginPath();ctx.arc(x,y,SEVR[c[3]]*dz+3,0,7);ctx.strokeStyle=dk?"#fff":"#000";ctx.lineWidth=2;ctx.stroke()}
+  }
+}
+let hoverCr=null;
+function nearestCrash(px,py){if(!CR||!crst.show)return null;let best=null,bd=7;
+  for(const c of CR.rows){const x=view.x+view.k*c[0],y=view.y-view.k*c[1];if(Math.abs(x-px)>bd||Math.abs(y-py)>bd)continue;
+    if(!crPass(c))continue;const d=Math.hypot(x-px,y-py);if(d<bd||(d===bd&&best&&c[3]<best[3])){bd=d;best=c}}
+  return best}
+function crashTip(c){const s=c[6]>=0?S[c[6]]:null;
+  return `<b>${esc(SEVL[CR.sev[c[3]]])} crash, ${c[2]}</b><br>${esc(CR.labels[c[5]])}<br><span style="color:var(--ink2)">${s?esc(s.name||"(unnamed)")+" · "+esc(s.efc):"Not linked to a road segment"}</span>`}
+function zoomTo(list){if(!list.length)return;let b=[1e9,1e9,-1e9,-1e9];list.forEach(s=>s.g.forEach(p=>{b[0]=Math.min(b[0],p[0]);b[1]=Math.min(b[1],p[1]);b[2]=Math.max(b[2],p[0]);b[3]=Math.max(b[3],p[1])}));
+  const k0=view.k0;b=[b[0]-800,b[1]-800,b[2]+800,b[3]+800];fit(b);view.k0=k0;draw()}
+function zoomAt(f,px,py){const k=Math.max(view.k0*0.7,Math.min(view.k0*40,view.k*f));f=k/view.k;view.x=px-(px-view.x)*f;view.y=py-(py-view.y)*f;view.k=k;draw()}
+function nearest(px,py){let best=null,bd=9;
+  for(const s of S){if(!pass(s))continue;const g=s.g;for(let i=1;i<g.length;i++){const ax=sx(g[i-1]),ay=sy(g[i-1]),bx=sx(g[i]),by=sy(g[i]);
+    const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let t=L?((px-ax)*dx+(py-ay)*dy)/L:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(px-ax-t*dx,py-ay-t*dy);if(d<bd){bd=d;best=s}}}
+  return best}
+const ptrs=new Map();let drag=null,moved=0,pinch=null;
+box.addEventListener("wheel",e=>{e.preventDefault();const r=box.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*0.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+box.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;box.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=0;
+  if(ptrs.size===1)drag={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};else{const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1]),k:view.k};drag=null}box.classList.add("drag")});
+box.addEventListener("pointermove",e=>{const r=box.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+  if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);zoomAt(pinch.k*d/pinch.d/view.k,(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top);moved=99;return}
+  if(drag){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;moved=Math.max(moved,Math.hypot(dx,dy));if(moved>3){view.x=drag.vx+dx;view.y=drag.vy+dy;$("tip").hidden=true;draw()}return}
+  if(e.pointerType!=="mouse")return;
+  const hc=nearestCrash(px,py);const s=hc?null:nearest(px,py);
+  if(s!==hover||hc!==hoverCr){hover=s;hoverCr=hc;draw()}
+  const tip=$("tip");if(!s&&!hc){tip.hidden=true;return}
+  tip.innerHTML=hc?crashTip(hc):`<b>${esc(s.name||"(unnamed)")}</b><br>${esc(s.efc)}<br><span style="color:var(--ink2)">${esc(s.conf)} confidence${s.rev?" · flagged":""}${CR?` · ${segCr[s._i]} crashes`:""}</span>`;
+  tip.hidden=false;tip.style.left=Math.min(px+14,W-tip.offsetWidth-6)+"px";tip.style.top=Math.max(6,py-tip.offsetHeight-10)+"px"});
+const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;
+  if(drag&&moved<=3&&e.type==="pointerup"){const r=box.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+    const hc=nearestCrash(px,py);
+    if(hc&&e.pointerType!=="mouse"){const tip=$("tip");tip.innerHTML=crashTip(hc);tip.hidden=false;tip.style.left=Math.min(px+10,W-tip.offsetWidth-6)+"px";tip.style.top=Math.max(6,py-tip.offsetHeight-10)+"px"}
+    if(hc&&hc[6]>=0)showDetail(S[hc[6]]);else if(!hc)showDetail(nearest(px,py))}
+  if(!ptrs.size){drag=null;box.classList.remove("drag")}};
+box.addEventListener("pointerup",up);box.addEventListener("pointercancel",up);
+box.addEventListener("pointerleave",()=>{hover=null;hoverCr=null;$("tip").hidden=true;draw()});
+["y0","y1"].forEach(id=>$(id).addEventListener("change",()=>{let a=+$("y0").value,b=+$("y1").value;if(a>b)[a,b]=[b,a];crst.y0=a;crst.y1=b;$("y0").value=a;$("y1").value=b;update()}));
+$("zin").onclick=()=>zoomAt(1.6,W/2,H/2);$("zout").onclick=()=>zoomAt(1/1.6,W/2,H/2);
+$("zfit").onclick=()=>{const k0=view.k0;fit(ext);view.k0=k0;draw()};
+$("q").addEventListener("input",e=>{st.q=e.target.value.trim().toLowerCase();update()});
+$("reset").onclick=()=>{if(CR){crst.show=true;crst.onRoads=true;crst.sev=new Set([0,1,2,3,4,5]);crst.grp=new Set(CR.groups.map((_,i)=>i));crst.y0=YR[0];crst.y1=YR[1];$("y0").value=YR[0];$("y1").value=YR[1]}allCells();st.outs=new Set(OUTS.map(o=>o[0]));st.conf=new Set(CONFS);st.rev="all";st.tx=new Set(TXS);st.q="";$("q").value="";showDetail(null);update();$("zfit").click()};
+const ro=new ResizeObserver(resize);ro.observe(box);
+new MutationObserver(()=>update()).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>update());
+
+async function getJSON(url,label){
+  const r=await fetch(url);if(!r.ok)throw new Error(url+" "+r.status);
+  const rd=r.body.getReader();let got=0,parts=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$("load").textContent=`Loading ${label}… ${(got/1e6).toFixed(1)} MB`}
+  return JSON.parse(await new Blob(parts).text())}
+(async()=>{
+  try{
+    B=await getJSON("boundary.json","city limit");
+    S=await getJSON("segments.json","road network");
+    S.forEach((s,i)=>s._i=i);
+    TOT=S.reduce((a,s)=>a+s.mi,0);
+    try{CR=await getJSON("crashes.json","crashes");
+      crst.grp=new Set(CR.groups.map((_,i)=>i));
+      YR=CR.years||[Math.min(...CR.rows.map(c=>c[2])),Math.max(...CR.rows.map(c=>c[2]))];crst.y0=YR[0];crst.y1=YR[1];
+      const opts=Array.from({length:YR[1]-YR[0]+1},(_,i)=>`<option>${YR[0]+i}</option>`).join("");
+      $("y0").innerHTML=opts;$("y1").innerHTML=opts;$("y0").value=YR[0];$("y1").value=YR[1];
+    }catch(e){CR=null}
+    ext=[1e9,1e9,-1e9,-1e9];S.forEach(s=>s.g.forEach(p=>{ext[0]=Math.min(ext[0],p[0]);ext[1]=Math.min(ext[1],p[1]);ext[2]=Math.max(ext[2],p[0]);ext[3]=Math.max(ext[3],p[1])}));
+    W=box.clientWidth;H=box.clientHeight;fit(ext);view.k0=view.k;
+    $("load").hidden=true;resize();update();
+  }catch(err){$("load").textContent="Could not load the road data ("+err.message+")."}
+})();
+}
+</script>
